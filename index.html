@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OrbitSplit — split a bill, settle everyone in one Stellar transaction</title>
+<meta name="description" content="Group bill splitting (patungan) settled as a single multi-payment Stellar transaction. Testnet demo for Stellar Hacks: Full Orbit.">
+<style>
+:root{--bg:#070b16;--card:#0e1628;--line:#22345c;--txt:#eef3ff;--mut:#9db0d6;--acc:#ffd166;--acc2:#6ee7c8;--bad:#ff8fa3}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(900px 500px at 80% -10%,#1d3468,transparent),var(--bg);color:var(--txt)}
+main{max-width:980px;margin:0 auto;padding:28px 18px 70px}h1{font-size:44px;margin:6px 0}h2{margin:0 0 12px;font-size:21px}
+.tag{color:var(--acc);letter-spacing:.18em;font-size:12px;text-transform:uppercase}.sub{color:var(--mut);max-width:720px;line-height:1.55}
+.card{background:linear-gradient(180deg,#101c36,var(--card));border:1px solid var(--line);border-radius:18px;padding:20px;margin:18px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button{background:var(--acc);color:#1a1400;border:0;border-radius:12px;padding:11px 16px;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:wait}
+input,select{background:#08101f;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+label{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}code{word-break:break-all;color:var(--acc2)}
+a{color:var(--acc2)}.mut{color:var(--mut);font-size:14px;line-height:1.5}.ok{color:var(--acc2)}.err{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:760px){.grid{grid-template-columns:1fr}h1{font-size:34px}}
+.payee{display:grid;grid-template-columns:1.1fr 2.2fr .55fr .9fr auto;gap:8px;margin:8px 0;align-items:end}@media(max-width:760px){.payee{grid-template-columns:1fr 1fr}}
+.amt{font-weight:800;color:var(--acc);padding:10px 2px}#log{white-space:pre-wrap;background:#050a15;border:1px solid var(--line);border-radius:12px;padding:14px;min-height:64px;font:13px/1.6 ui-monospace,monospace}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 10px;margin:2px;color:var(--mut);font-size:13px}
+#banner{display:none;border-color:var(--acc)}
+</style>
+</head>
+<body><main>
+<div class="tag">Stellar Hacks · Full Orbit · Testnet</div>
+<h1>🪐 OrbitSplit</h1>
+<p class="sub">Split a group bill — <i>patungan</i> — and settle <b>everyone at once</b>. OrbitSplit turns weighted shares into payment operations inside <b>one atomic Stellar transaction</b>: either everybody gets paid, or nobody does. No backend, no account, no fees beyond the Stellar network fee. Keys never leave your browser.</p>
+<div><span class="pill">1 transaction, many payees</span><span class="pill">Weighted shares</span><span class="pill">Shareable payment-request links</span><span class="pill">On-chain verification</span></div>
+
+<section class="card" id="banner"><h2>💌 Payment request received</h2><p class="mut" id="bannerText"></p><p class="mut">Create or import a testnet wallet below, fund it with Friendbot, then press <b>Pay everyone in one transaction</b>.</p></section>
+
+<section class="card"><h2>▶️ One-click demo for judges</h2>
+<p class="mut">Creates a fresh testnet wallet, funds it via Friendbot, creates two funded payees (Ani &amp; Budi), splits 30 XLM 2:1, and settles it in a single transaction. Takes ~20 seconds.</p>
+<button id="demoBtn">Run the full demo</button> <span class="mut" id="sdkStatus">Loading Stellar SDK…</span></section>
+
+<div class="grid">
+<section class="card"><h2>1 · Your testnet wallet</h2>
+<div class="row"><button id="createBtn">Create wallet</button><button class="ghost" id="fundBtn">Fund with Friendbot</button><button class="ghost" id="balBtn">Refresh balance</button></div>
+<label>Public key</label><input id="pub" readonly placeholder="No wallet yet">
+<label>Secret key — TESTNET ONLY, stored in this browser. Never paste a mainnet secret into any website.</label><input id="sec" readonly placeholder="—">
+<label>Or import a testnet secret (S…)</label><div class="row"><input id="importSec" style="flex:1" placeholder="S…"><button class="ghost" id="importBtn">Import</button></div>
+<p class="mut">Balance: <b id="balance">—</b> <span id="explorer"></span></p></section>
+
+<section class="card"><h2>2 · The bill</h2>
+<label>Total to split (XLM)</label><input id="total" type="number" min="0.0000001" step="any" value="30">
+<label>Memo (max 28 bytes, written on-chain)</label><input id="memo" maxlength="28" value="OrbitSplit dinner">
+<label>Quick tip</label><div class="row"><button class="ghost tip" data-tip="0">No tip</button><button class="ghost tip" data-tip="5">+5%</button><button class="ghost tip" data-tip="10">+10%</button></div>
+<p class="mut" id="summary"></p></section>
+</div>
+
+<section class="card"><h2>3 · Who gets paid?</h2>
+<div id="payees"></div>
+<div class="row"><button class="ghost" id="addBtn">+ Add payee</button><button class="ghost" id="demoPayeesBtn">Create 2 demo payees</button>
+<button id="payBtn">Pay everyone in one transaction 🚀</button></div>
+<p class="mut">Weights make shares proportional (2 : 1 pays the first person twice the second). Amounts are computed in stroops so shares always sum exactly to the total. Payees must already exist on testnet — the demo-payee button creates and funds them.</p>
+<div class="row"><button class="ghost" id="linkBtn">🔗 Copy payment-request link</button><input id="reqLink" readonly style="flex:1" placeholder="Your shareable link will appear here"></div></section>
+
+<section class="card"><h2>4 · Verify on-chain</h2>
+<label>Transaction hash</label><div class="row"><input id="txHash" style="flex:1" placeholder="Paste a transaction hash"><button class="ghost" id="verifyBtn">Verify</button><button class="ghost" id="historyBtn">My recent payments</button></div>
+<div id="verifyOut" class="mut" style="margin-top:10px"></div></section>
+
+<section class="card"><h2>Log</h2><div id="log">Ready.</div></section>
+<p class="mut">Built for Stellar Hacks: Full Orbit (Dec 2026). Testnet only — Friendbot XLM has no value. Source: <a href="https://github.com/jkislew/orbitsplit-stellar">github.com/jkislew/orbitsplit-stellar</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const HORIZON='https://horizon-testnet.stellar.org';
+let S=null,server=null,kp=null;
+function log(m,cls){const el=$('log');el.innerHTML+=(el.textContent==='Ready.'?'':'\n')+'<span class="'+(cls||'')+'">'+m+'</span>';el.scrollTop=el.scrollHeight}
+const CDNS=['https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@13.3.0/dist/stellar-sdk.min.js','https://unpkg.com/@stellar/stellar-sdk@13.3.0/dist/stellar-sdk.min.js','https://cdnjs.cloudflare.com/ajax/libs/stellar-sdk/12.3.0/stellar-sdk.min.js'];
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function loadSdk(){for(const c of CDNS){try{await loadScript(c);if(window.StellarSdk){S=window.StellarSdk;const Server=S.Horizon?S.Horizon.Server:S.Server;server=new Server(HORIZON);$('sdkStatus').textContent='Stellar SDK loaded ✓ ('+c.split('/')[2]+')';return}}catch(e){}}
+$('sdkStatus').innerHTML='<span class="err">SDK failed to load — check your connection and reload.</span>';throw new Error('SDK load failed')}
+function setWallet(k,save=true){kp=k;$('pub').value=k.publicKey();$('sec').value=k.secret();if(save)localStorage.setItem('orbitsplit_testnet_secret',k.secret());
+$('explorer').innerHTML='· <a target="_blank" href="https://stellar.expert/explorer/testnet/account/'+k.publicKey()+'">view on stellar.expert</a>';log('Wallet: '+k.publicKey())}
+async function fund(pub){log('Funding '+pub.slice(0,8)+'… via Friendbot');const r=await fetch('https://friendbot.stellar.org/?addr='+encodeURIComponent(pub));
+if(!r.ok){const t=await r.text();if(t.includes('already')){log('Already funded.','ok');return}throw new Error('Friendbot: '+t.slice(0,160))}log('Funded with 10,000 testnet XLM ✓','ok')}
+async function balance(){if(!kp)return;try{const a=await server.loadAccount(kp.publicKey());const b=a.balances.find(x=>x.asset_type==='native');
+$('balance').textContent=Number(b.balance).toLocaleString()+' XLM';return Number(b.balance)}catch(e){$('balance').textContent='not funded yet';return 0}}
+function payeeRow(name='',addr='',weight=1){const d=document.createElement('div');d.className='payee';
+d.innerHTML='<div><label>Name</label><input class="p-name" value="'+name+'" placeholder="Ani"></div><div><label>Stellar address (G…)</label><input class="p-addr" value="'+addr+'" placeholder="G…"></div><div><label>Weight</label><input class="p-w" type="number" min="0" step="any" value="'+weight+'"></div><div class="amt">—</div><button class="ghost p-del" title="Remove">✕</button>';
+d.querySelector('.p-del').onclick=()=>{d.remove();recalc()};d.querySelectorAll('input').forEach(i=>i.oninput=recalc);$('payees').appendChild(d);recalc()}
+function shares(){const total=parseFloat($('total').value)||0;const stroops=Math.round(total*1e7);
+const rows=[...document.querySelectorAll('.payee')].map(d=>({name:d.querySelector('.p-name').value.trim(),addr:d.querySelector('.p-addr').value.trim(),w:parseFloat(d.querySelector('.p-w').value)||0,el:d.querySelector('.amt')}));
+const tw=rows.reduce((a,r)=>a+r.w,0);let used=0;rows.forEach(r=>{r.stroops=tw>0?Math.floor(stroops*r.w/tw):0;used+=r.stroops});
+let rem=stroops-used;for(let i=0;rem>0&&rows.length;i=(i+1)%rows.length){rows[i].stroops++;rem--}
+rows.forEach(r=>{r.amount=(r.stroops/1e7).toFixed(7);r.el.textContent=r.stroops>0?Number(r.amount).toLocaleString(undefined,{maximumFractionDigits:7})+' XLM':'—'});
+$('summary').textContent=rows.length?('Splitting '+total.toLocaleString()+' XLM across '+rows.length+' payee(s) in ONE transaction · network fee ≈ '+(rows.length*100/1e7)+' XLM'):'';
+return rows}
+function recalc(){shares()}
+async function payAll(){if(!kp)throw new Error('Create a wallet first');const rows=shares().filter(r=>r.stroops>0);
+if(!rows.length)throw new Error('Add at least one payee with weight > 0');
+for(const r of rows)if(!S.StrKey.isValidEd25519PublicKey(r.addr))throw new Error('Invalid Stellar address for '+(r.name||'a payee'));
+const bal=await balance();const need=rows.reduce((a,r)=>a+r.stroops,0)/1e7;
+if(bal<need+0.01)throw new Error('Balance '+bal+' XLM is below the '+need+' XLM needed — fund with Friendbot first');
+log('Building one transaction with '+rows.length+' payment operation(s)…');
+const acct=await server.loadAccount(kp.publicKey());
+const b=new S.TransactionBuilder(acct,{fee:String(100*rows.length),networkPassphrase:S.Networks.TESTNET});
+rows.forEach(r=>b.addOperation(S.Operation.payment({destination:r.addr,asset:S.Asset.native(),amount:r.amount})));
+const memo=$('memo').value.trim();if(memo)b.addMemo(S.Memo.text(memo.slice(0,28)));
+const tx=b.setTimeout(180).build();tx.sign(kp);log('Signed locally. Submitting to Horizon testnet…');
+const res=await server.submitTransaction(tx);$('txHash').value=res.hash;
+log('✅ Settled in one transaction! Hash: '+res.hash,'ok');
+log('Explorer: https://stellar.expert/explorer/testnet/tx/'+res.hash,'ok');
+rows.forEach(r=>log('  → '+(r.name||r.addr.slice(0,8)+'…')+': '+r.amount+' XLM'));
+await balance();return res.hash}
+async function demoPayees(){const made=[];for(const n of ['Ani','Budi']){const k=S.Keypair.random();await fund(k.publicKey());made.push([n,k.publicKey()])}
+$('payees').innerHTML='';payeeRow(made[0][0],made[0][1],2);payeeRow(made[1][0],made[1][1],1);log('Demo payees ready (Ani weight 2, Budi weight 1).','ok')}
+function busy(btn,fn){return async()=>{btn.disabled=true;try{await fn()}catch(e){log('❌ '+(e.message||e),'err')}btn.disabled=false}}
+$('createBtn').onclick=busy($('createBtn'),async()=>{setWallet(S.Keypair.random());log('New testnet wallet created. Fund it next.','ok')});
+$('fundBtn').onclick=busy($('fundBtn'),async()=>{if(!kp)throw new Error('Create a wallet first');await fund(kp.publicKey());await balance()});
+$('balBtn').onclick=()=>balance();
+$('importBtn').onclick=busy($('importBtn'),async()=>{setWallet(S.Keypair.fromSecret($('importSec').value.trim()));await balance()});
+$('addBtn').onclick=()=>payeeRow();
+$('demoPayeesBtn').onclick=busy($('demoPayeesBtn'),demoPayees);
+$('payBtn').onclick=busy($('payBtn'),payAll);
+$('demoBtn').onclick=busy($('demoBtn'),async()=>{log('— One-click demo started —');setWallet(S.Keypair.random());await fund(kp.publicKey());await balance();
+$('total').value=30;$('memo').value='OrbitSplit demo';await demoPayees();await payAll();log('— Demo complete. Verify the hash in section 4. —','ok')});
+document.querySelectorAll('.tip').forEach(b=>b.onclick=()=>{const base=parseFloat($('total').dataset.base||$('total').value)||0;$('total').dataset.base=base;
+$('total').value=(base*(1+Number(b.dataset.tip)/100)).toFixed(7);recalc()});
+$('total').oninput=()=>{delete $('total').dataset.base;recalc()};$('memo').oninput=recalc;
+$('linkBtn').onclick=async()=>{const rows=shares();const data={t:$('total').value,m:$('memo').value,p:rows.map(r=>[r.name,r.addr,r.w])};
+const enc=btoa(unescape(encodeURIComponent(JSON.stringify(data)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const url=location.origin+location.pathname+'#pay='+enc;$('reqLink').value=url;try{await navigator.clipboard.writeText(url);log('Payment-request link copied ✓','ok')}catch(e){log('Link ready — copy it from the field.')}};
+$('verifyBtn').onclick=busy($('verifyBtn'),async()=>{const h=$('txHash').value.trim();if(!h)throw new Error('Paste a transaction hash');
+const tx=await server.transactions().transaction(h).call();const ops=await server.operations().forTransaction(h).call();
+$('verifyOut').innerHTML='✅ Confirmed in ledger <b>'+tx.ledger+'</b> · fee '+(tx.fee_charged/1e7)+' XLM · memo: '+(tx.memo||'—')+'<br>'+ops.records.filter(o=>o.type==='payment').map(o=>'→ <code>'+o.to+'</code> received <b>'+o.amount+' XLM</b>').join('<br>')+
+'<br><a target="_blank" href="https://stellar.expert/explorer/testnet/tx/'+h+'">Open in explorer</a>';log('Verified '+h.slice(0,12)+'… on-chain ✓','ok')});
+$('historyBtn').onclick=busy($('historyBtn'),async()=>{if(!kp)throw new Error('Create a wallet first');
+const page=await server.payments().forAccount(kp.publicKey()).order('desc').limit(8).call();
+$('verifyOut').innerHTML=page.records.filter(r=>r.type==='payment').map(r=>(r.to===kp.publicKey()?'⬅ received ':'➡ sent ')+'<b>'+r.amount+' XLM</b> · <a target="_blank" href="https://stellar.expert/explorer/testnet/tx/'+r.transaction_hash+'">'+r.transaction_hash.slice(0,10)+'…</a>').join('<br>')||'No payments yet.'});
+function fromLink(){if(!location.hash.startsWith('#pay='))return false;try{const enc=location.hash.slice(5).replace(/-/g,'+').replace(/_/g,'/');
+const d=JSON.parse(decodeURIComponent(escape(atob(enc))));$('total').value=d.t;$('memo').value=d.m||'';$('payees').innerHTML='';
+d.p.forEach(p=>payeeRow(p[0],p[1],p[2]));$('banner').style.display='block';
+$('bannerText').textContent='Someone asks you to settle '+d.t+' XLM to '+d.p.length+' payee(s)'+(d.m?' — “'+d.m+'”':'')+'.';return true}catch(e){return false}}
+(async()=>{await loadSdk();const had=fromLink();if(!had){payeeRow('Ani','',2);payeeRow('Budi','',1)}
+const saved=localStorage.getItem('orbitsplit_testnet_secret');if(saved){try{setWallet(S.Keypair.fromSecret(saved),false);await balance()}catch(e){}}
+recalc()})();
+</script></body></html>
