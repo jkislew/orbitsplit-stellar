@@ -125,8 +125,8 @@ $('linkBtn').onclick=async()=>{const rows=shares();const data={t:$('total').valu
 const enc=btoa(unescape(encodeURIComponent(JSON.stringify(data)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const url=location.origin+location.pathname+'#pay='+enc;$('reqLink').value=url;try{await navigator.clipboard.writeText(url);log('Payment-request link copied ✓','ok')}catch(e){log('Link ready — copy it from the field.')}};
 $('verifyBtn').onclick=busy($('verifyBtn'),async()=>{const h=$('txHash').value.trim();if(!h)throw new Error('Paste a transaction hash');
-const tx=await server.transactions().transaction(h).call();const ops=await server.operations().forTransaction(h).call();
-$('verifyOut').innerHTML='✅ Confirmed in ledger <b>'+tx.ledger+'</b> · fee '+(tx.fee_charged/1e7)+' XLM · memo: '+(tx.memo||'—')+'<br>'+ops.records.filter(o=>o.type==='payment').map(o=>'→ <code>'+o.to+'</code> received <b>'+o.amount+' XLM</b>').join('<br>')+
+const tx=await (await fetch(HORIZON+'/transactions/'+h)).json();if(tx.status)throw new Error('Transaction not found on testnet');const ops=await (await fetch(HORIZON+'/transactions/'+h+'/operations?limit=100')).json();
+$('verifyOut').innerHTML='✅ Confirmed in ledger <b>'+tx.ledger+'</b> · fee '+(tx.fee_charged/1e7)+' XLM · memo: '+(tx.memo||'—')+'<br>'+ops._embedded.records.filter(o=>o.type==='payment').map(o=>'→ <code>'+o.to+'</code> received <b>'+o.amount+' XLM</b>').join('<br>')+
 '<br><a target="_blank" href="https://stellar.expert/explorer/testnet/tx/'+h+'">Open in explorer</a>';log('Verified '+h.slice(0,12)+'… on-chain ✓','ok')});
 $('historyBtn').onclick=busy($('historyBtn'),async()=>{if(!kp)throw new Error('Create a wallet first');
 const page=await server.payments().forAccount(kp.publicKey()).order('desc').limit(8).call();
